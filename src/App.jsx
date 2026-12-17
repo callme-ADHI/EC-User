@@ -1,17 +1,20 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Activity,
+  BatteryCharging,
   CheckCircle2,
   Droplets,
   Fan,
   Flame,
+  Fuel,
   IndianRupee,
   Leaf,
   ShoppingBag,
   Trash2,
   Wind,
   Wrench,
+  Zap,
 } from "lucide-react";
 import {
   Bar,
@@ -26,17 +29,42 @@ import {
   hourlyOrders,
   initialMaintenance,
   initialOrders,
+  initialVendorMenu,
   sensorData,
   vendorProfile,
 } from "./data/vendorData";
 import CountUpNumber from "./components/CountUpNumber";
 import CircularGauge from "./components/CircularGauge";
 import OrderCard from "./components/OrderCard";
+import MenuUploader from "./components/MenuUploader";
+
+const MENU_STORAGE_KEY = "ecocart_vendor_menu_v1";
 
 export default function App() {
+  const [menuItems, setMenuItems] = useState(() => {
+    try {
+      const saved = localStorage.getItem(MENU_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // fall back to seeded menu
+    }
+    return initialVendorMenu;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MENU_STORAGE_KEY, JSON.stringify(menuItems));
+    } catch {
+      // ignore storage quota errors for large custom images
+    }
+  }, [menuItems]);
+
   const [orders, setOrders] = useState(initialOrders);
   const [expandedOrderId, setExpandedOrderId] = useState("EC1031");
-  const [orderFilter, setOrderFilter] = useState("all"); // "all" | "pending" | "completed"
+  const [orderFilter, setOrderFilter] = useState("all");
   const [maintenance, setMaintenance] = useState(initialMaintenance);
   const [fanOn, setFanOn] = useState(sensorData.fanStatus === "ON");
 
@@ -62,6 +90,20 @@ export default function App() {
     if (orderFilter === "all") return orders;
     return orders.filter((o) => o.status === orderFilter);
   }, [orders, orderFilter]);
+
+  const handleAddMenuItem = (newDish) => {
+    setMenuItems((prev) => [newDish, ...prev]);
+  };
+
+  const handleUpdateMenuItem = (id, patch) => {
+    setMenuItems((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
+    );
+  };
+
+  const handleDeleteMenuItem = (id) => {
+    setMenuItems((prev) => prev.filter((item) => item.id !== id));
+  };
 
   const handleToggleExpand = (id) => {
     setExpandedOrderId((prev) => (prev === id ? null : id));
@@ -120,7 +162,6 @@ export default function App() {
               {todayLabel}
             </span>
 
-            {/* Fan Control Button */}
             <button
               type="button"
               onClick={() => setFanOn((v) => !v)}
@@ -130,11 +171,13 @@ export default function App() {
                   : "border-amber-600 bg-amber-100 text-amber-900"
               }`}
             >
-              <Fan className={`h-4 w-4 ${fanOn ? "animate-spin" : ""}`} style={{ animationDuration: "3s" }} />
+              <Fan
+                className={`h-4 w-4 ${fanOn ? "animate-spin" : ""}`}
+                style={{ animationDuration: "3s" }}
+              />
               <span>Air Curtain: {fanOn ? "ON" : "PAUSED"}</span>
             </button>
 
-            {/* Pulsing "System Healthy" status badge */}
             <div className="flex min-h-11 items-center gap-2 rounded-2xl bg-[#1F7A3D] px-4 py-2 text-sm font-extrabold text-white shadow-sm">
               <span className="relative flex h-3 w-3">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#A8D5A2] opacity-85" />
@@ -147,25 +190,25 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-6 px-4 pt-6 sm:px-6">
-        {/* 2. DAILY SUMMARY CARDS (Animated Count-Up) */}
-        <section aria-label="Daily summary" className="grid gap-4 sm:grid-cols-3">
+        {/* 2. DAILY SUMMARY + ELECTRICITY & FUEL USAGE STRIP */}
+        <section aria-label="Daily summary and energy" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             className="rounded-3xl border-2 border-[#1F7A3D]/20 bg-white p-5 shadow-sm"
           >
             <div className="flex items-center justify-between">
-              <span className="text-sm font-extrabold text-[#3B4A41] uppercase">
-                Total Orders Today
+              <span className="text-xs font-extrabold text-[#3B4A41] uppercase">
+                Orders Today
               </span>
               <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#E8F5E9] text-[#1F7A3D]">
                 <ShoppingBag className="h-5 w-5" />
               </div>
             </div>
-            <p className="font-display mt-2 text-4xl font-extrabold text-[#1A1A1A]">
+            <p className="font-display mt-2 text-3xl font-extrabold text-[#1A1A1A]">
               <CountUpNumber value={stats.totalOrders} />
             </p>
-            <p className="mt-1.5 text-sm font-bold text-[#1F7A3D]">
+            <p className="mt-1.5 text-xs font-bold text-[#1F7A3D]">
               {stats.pendingCount} pending • {stats.completedCount} completed
             </p>
           </motion.div>
@@ -173,49 +216,84 @@ export default function App() {
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.06 }}
+            transition={{ delay: 0.05 }}
             className="rounded-3xl border-2 border-[#1F7A3D]/20 bg-white p-5 shadow-sm"
           >
             <div className="flex items-center justify-between">
-              <span className="text-sm font-extrabold text-[#3B4A41] uppercase">
+              <span className="text-xs font-extrabold text-[#3B4A41] uppercase">
                 Today&apos;s Earnings
               </span>
               <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#E8F5E9] text-[#1F7A3D]">
                 <IndianRupee className="h-5 w-5" />
               </div>
             </div>
-            <p className="font-display mt-2 text-4xl font-extrabold text-[#1F7A3D]">
+            <p className="font-display mt-2 text-3xl font-extrabold text-[#1F7A3D]">
               <CountUpNumber value={stats.totalEarnings} prefix="₹" />
             </p>
-            <p className="mt-1.5 text-sm font-bold text-[#3B4A41]">
-              Avg ₹{Math.round(stats.totalEarnings / stats.totalOrders)} per order
+            <p className="mt-1.5 text-xs font-bold text-[#3B4A41]">
+              {menuItems.length} snacks posted today
             </p>
           </motion.div>
 
+          {/* Electricity Usage Card */}
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.12 }}
+            transition={{ delay: 0.1 }}
+            className="rounded-3xl border-2 border-[#1F7A3D]/20 bg-white p-5 shadow-sm"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold text-[#3B4A41] uppercase">
+                Electricity Usage
+              </span>
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#E8F5E9] text-[#1F7A3D]">
+                <Zap className="h-5 w-5" />
+              </div>
+            </div>
+            <p className="font-display mt-2 text-3xl font-extrabold text-[#1A1A1A]">
+              {sensorData.electricityKwh} <span className="text-lg font-bold text-[#1F7A3D]">kWh</span>
+            </p>
+            <p className="mt-1.5 inline-flex items-center gap-1 text-xs font-bold text-[#1F7A3D]">
+              <BatteryCharging className="h-3.5 w-3.5" />
+              <span>
+                {sensorData.electricityWatts}W live • {sensorData.batteryPct}% solar battery
+              </span>
+            </p>
+          </motion.div>
+
+          {/* Fuel Usage / Saved Card */}
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.15 }}
             className="rounded-3xl border-2 border-[#1F7A3D] bg-[#1F7A3D] p-5 text-white shadow-sm"
           >
             <div className="flex items-center justify-between">
-              <span className="text-sm font-extrabold text-[#A8D5A2] uppercase">
-                Smoke Exposure Cut
+              <span className="text-xs font-extrabold text-[#A8D5A2] uppercase">
+                Fuel Usage &amp; Saved
               </span>
               <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/15 text-white">
-                <Activity className="h-5 w-5" />
+                <Fuel className="h-5 w-5" />
               </div>
             </div>
-            <p className="font-display mt-2 text-4xl font-extrabold">
-              <CountUpNumber value={stats.smokeReductionPct} suffix="%" />
+            <p className="font-display mt-2 text-3xl font-extrabold">
+              {sensorData.fuelUsedKg} <span className="text-lg font-bold text-[#A8D5A2]">kg LPG</span>
             </p>
-            <p className="mt-1.5 text-sm font-bold text-[#E8F5E9]">
-              Breathing zone: {sensorData.afterSmoke} AQI (Safe)
+            <p className="mt-1.5 text-xs font-bold text-[#E8F5E9]">
+              Saved {sensorData.fuelSavedKg} kg today • -{stats.smokeReductionPct}% smoke
             </p>
           </motion.div>
         </section>
 
-        {/* 3. ORDER QUEUE */}
+        {/* 3. POST FOOD, UPLOAD PICS & ENTER AMOUNT */}
+        <MenuUploader
+          items={menuItems}
+          onAddItem={handleAddMenuItem}
+          onUpdateItem={handleUpdateMenuItem}
+          onDeleteItem={handleDeleteMenuItem}
+        />
+
+        {/* 4. ORDER QUEUE */}
         <section
           aria-label="Order queue"
           className="rounded-3xl border-2 border-[#1F7A3D]/15 bg-white p-5 shadow-sm sm:p-6"
@@ -265,13 +343,14 @@ export default function App() {
           </div>
         </section>
 
-        {/* 4. CART HEALTH PANEL */}
+        {/* 5. CART HEALTH & ENERGY SENSORS */}
         <section aria-label="Cart health sensors">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-xl font-extrabold text-[#1A1A1A]">
-              Cart Health &amp; Live Sensors
+              Cart Health, Energy &amp; Live Sensors
             </h2>
-            <span className="text-sm font-bold text-[#1F7A3D]">
+            <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#1F7A3D]">
+              <Activity className="h-4 w-4" />
               Thermal Barrier: {sensorData.barrierTemp}
               {sensorData.unit2}
             </span>
@@ -339,7 +418,7 @@ export default function App() {
               </p>
             </div>
 
-            {/* Temperature Card */}
+            {/* Temperature + Fuel Comparison Card */}
             <div className="flex flex-col justify-between rounded-3xl border-2 border-[#1F7A3D]/15 bg-white p-5 shadow-sm">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -374,12 +453,10 @@ export default function App() {
               </div>
 
               <p className="text-xs font-semibold text-[#3B4A41]">
-                Heat shield barrier: {sensorData.barrierTemp}
-                {sensorData.unit2}
+                Fuel split: {sensorData.fuelUsedKg} kg LPG + {sensorData.electricityKwh} kWh solar
               </p>
             </div>
 
-            {/* Water Tank Circular Gauge */}
             <CircularGauge
               value={sensorData.waterLevel}
               label="Water Tank"
@@ -388,7 +465,6 @@ export default function App() {
               icon={Droplets}
             />
 
-            {/* Waste Bin Circular Gauge */}
             <CircularGauge
               value={sensorData.wasteLevel}
               label="Waste Bin"
@@ -399,9 +475,8 @@ export default function App() {
           </div>
         </section>
 
-        {/* 5. MAINTENANCE REMINDERS & 6. ORDERS PER HOUR CHART */}
+        {/* 6. MAINTENANCE REMINDERS & 7. ORDERS PER HOUR CHART */}
         <section className="grid gap-6 lg:grid-cols-12">
-          {/* Maintenance Reminders */}
           <div className="rounded-3xl border-2 border-[#1F7A3D]/15 bg-white p-5 shadow-sm lg:col-span-5 sm:p-6">
             <div className="mb-4 flex items-center gap-2.5">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F5E9] text-[#1F7A3D]">
@@ -458,7 +533,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Hourly Orders Bar Chart */}
           <div className="rounded-3xl border-2 border-[#1F7A3D]/15 bg-white p-5 shadow-sm lg:col-span-7 sm:p-6">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -466,7 +540,7 @@ export default function App() {
                   Orders Per Hour Today
                 </h2>
                 <p className="text-xs font-bold text-[#3B4A41]">
-                  Peak rush: 1:00 PM lunch crowd (15 orders/hr)
+                  Peak snack rush: 1:00 PM (17 orders/hr)
                 </p>
               </div>
               <span className="rounded-full bg-[#E8F5E9] px-3 py-1 text-xs font-extrabold text-[#1F7A3D]">
